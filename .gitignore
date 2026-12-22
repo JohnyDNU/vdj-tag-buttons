@@ -1,0 +1,29 @@
+# Build output
+build/
+out/
+
+# Third-party SDK headers (downloaded by scripts/fetch-sdk.*)
+sdk/
+
+# Runtime files written next to the plugin binary
+tag-buttons.txt
+tag-buttons-debug*
+*.tmp
+
+# Media files are not kept in this repository
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.aiff
+*.png
+*.jpg
+!assets/*.png
+
+# Local notes, not part of the repository
+docs/
+
+# IDE
+.vs/
+.vscode/
+*.user

@@ -1,0 +1,174 @@
+# Builds the plugin for Windows (x64) and macOS (universal: Apple silicon and
+# Intel), runs the tests on every platform, and uploads the packages as
+# workflow artifacts. A pushed tag vX.Y.Z (matching the version in
+# CMakeLists.txt) also publishes the release files (package job).
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: read
+        name: Read the version from CMakeLists.txt
+        run: |
+          version=$(sed -n 's/^project(VdjTagButtons VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+      - name: Check the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v${{ steps.read.outputs.version }}" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version ${{ steps.read.outputs.version }}" >&2
+            exit 1
+          fi
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      PACKAGE: TagButtons-${{ needs.version.outputs.version }}-windows-x64
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fetch the VirtualDJ SDK
+        run: ./scripts/fetch-sdk.ps1
+      - name: Configure
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
+        run: |
+          New-Item -ItemType Directory "dist/$env:PACKAGE" | Out-Null
+          Copy-Item build/Release/TagButtons.dll, build/Release/TagButtonsFx.dll, USER_GUIDE.md, LICENSE, assets/screenshot.png "dist/$env:PACKAGE"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PACKAGE }}
+          path: dist/
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    # Intel runner: the arm64 queue often timed out without a machine. The
+    # bundles are still universal; the tests run as x86_64.
+    runs-on: macos-15-intel
+    env:
+      PACKAGE: TagButtons-${{ needs.version.outputs.version }}-macos-universal
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fetch the VirtualDJ SDK
+        run: sh scripts/fetch-sdk.sh
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check and sign the bundles
+        run: |
+          for name in TagButtons TagButtonsFx; do
+            bundle="build/$name.bundle"
+            lipo "$bundle/Contents/MacOS/$name" -verify_arch arm64 x86_64
+            lipo -info "$bundle/Contents/MacOS/$name"
+            plutil -p "$bundle/Contents/Info.plist"
+            # Ad-hoc signature: Apple silicon loads only signed code.
+            codesign --force --sign - "$bundle"
+            codesign --verify --verbose "$bundle"
+          done
+      - name: Package
+        # A bundle is a folder, so it is shipped zipped. ditto keeps the
+        # bundle layout and permissions; the artifact zip does not.
+        run: |
+          mkdir -p "dist/$PACKAGE" out
+          cp -R build/TagButtons.bundle build/TagButtonsFx.bundle USER_GUIDE.md LICENSE assets/screenshot.png "dist/$PACKAGE/"
+          zip_dir() { ditto -c -k --norsrc --noextattr --noqtn --keepParent "$1" "$2"; }
+          zip_dir "dist/$PACKAGE" "out/$PACKAGE.zip"
+          for name in TagButtons TagButtonsFx; do
+            zip_dir "build/$name.bundle" "out/$name.bundle.zip"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PACKAGE }}
+          path: out/
+          if-no-files-found: error
+
+  package:
+    # The release files: one zip with everything, plus each plugin file on
+    # its own (macOS bundles zipped).
+    needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: TagButtons-${{ needs.version.outputs.version }}-windows-x64
+          path: win
+      - uses: actions/download-artifact@v8
+        with:
+          name: TagButtons-${{ needs.version.outputs.version }}-macos-universal
+          path: mac
+      - name: Assemble
+        run: |
+          all="TagButtons-$VERSION"
+          mkdir -p "stage/$all/Windows" "stage/$all/macOS" release
+          cp "win/TagButtons-$VERSION-windows-x64/"*.dll "stage/$all/Windows/"
+          unzip -q "mac/TagButtons-$VERSION-macos-universal.zip" -d mac/package
+          cp -R "mac/package/TagButtons-$VERSION-macos-universal/"*.bundle "stage/$all/macOS/"
+          cp USER_GUIDE.md LICENSE assets/screenshot.png "stage/$all/"
+          (cd stage && zip -q -r -y "../release/$all.zip" "$all")
+          cp "win/TagButtons-$VERSION-windows-x64/"*.dll release/
+          cp mac/*.bundle.zip release/
+          ls -l release
+          unzip -l "release/$all.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TagButtons-${{ needs.version.outputs.version }}-release
+          path: release/
+          if-no-files-found: error
+
+  linux:
+    # VirtualDJ has no Linux version: checks the core library, its tests and
+    # the SDK script only.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fetch the VirtualDJ SDK
+        run: sh scripts/fetch-sdk.sh
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [version, package, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: TagButtons-${{ needs.version.outputs.version }}-release
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
