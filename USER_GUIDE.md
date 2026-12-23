@@ -76,8 +76,19 @@ Every change is saved at once.
 
 In a field the tags look like `#Opener #Warm-up`; whatever else the field
 holds is kept. A space inside a tag is written as `_` (`Peak Time` becomes
-`#Peak_Time`). To find tagged tracks, search for the tag (for example
-`#Opener`) in the browser or use it in a filter.
+`#Peak_Time`).
+
+## 5. Find tracks by tag
+
+VirtualDJ's Quick Filters turn the tags into one-click filters above the
+browser: make a Quick Filter on the field you tag (Comment, User 1 or
+User 2) with the tag as its value, and the browser shows only the tracks
+that have it. The "Tags" dropdown above the browser in the screenshot is
+such a filter. How to create Quick Filters (Instant Filters button at the
+top right of the browser):
+https://virtualdj.com/manuals/virtualdj/interface/database/search.html#quickfilter
+
+A tag can also be used in a filter folder.
 
 For the tags to be written into the audio files themselves, and not only
 into VirtualDJ's database, turn on `setTagsAuto` in VirtualDJ's settings.

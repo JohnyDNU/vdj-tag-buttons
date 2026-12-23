@@ -128,6 +128,12 @@ CTest runs the core tests everywhere, and on Windows also the plugin tests
 
 ## Versions and CI
 
+The workflow runs only when a file that goes into the build or the
+packages changes (sources, tests, scripts, CMake files, the user
+guide, the license, the screenshot, the workflow itself); a change to
+`README.md` alone does not start it. Tag pushes always run, and it can be
+started by hand (Run workflow).
+
 The version is set in one place, `project(... VERSION x.y.z)` in
 `CMakeLists.txt`; VirtualDJ shows it in the plugin info. The Build workflow
 (`.github/workflows/build.yml`) runs on every push and pull request: it

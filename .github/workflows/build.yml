@@ -2,13 +2,39 @@
 # Intel), runs the tests on every platform, and uploads the packages as
 # workflow artifacts. A pushed tag vX.Y.Z (matching the version in
 # CMakeLists.txt) also publishes the release files (package job).
+#
+# Branch pushes and pull requests run only when a file that goes into the
+# build or the packages changed (README.md and docs do not). Tag pushes
+# always run: GitHub does not apply path filters to tags.
 name: Build
 
 on:
   push:
     branches: [main]
     tags: ['v*']
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'assets/**'
+      - '**/CMakeLists.txt'
+      - '**/*.cmake'
+      - 'USER_GUIDE.md'
+      - 'LICENSE'
+      - '.gitattributes'
+      - '.github/workflows/**'
   pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'assets/**'
+      - '**/CMakeLists.txt'
+      - '**/*.cmake'
+      - 'USER_GUIDE.md'
+      - 'LICENSE'
+      - '.gitattributes'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
